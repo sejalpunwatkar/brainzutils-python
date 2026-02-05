@@ -222,12 +222,17 @@ def get_view_rate_limit():
 
 def on_over_limit(limit):
     """
-        Set a nice and readable error message for over the limit requests.
+        Set a readable error message and include Retry-After information.
     """
-    raise TooManyRequests(
-        "You have exceeded your rate limit. See the X-RateLimit-* response headers for more "
-        "information on your current rate limit."
+    error = TooManyRequests(
+        "You have exceeded your rate limit. Please retry after the time specified in the "
+        "Retry-After header. See the X-RateLimit-* headers for more details."
     )
+
+    # RFC-compliant retry-after header (seconds)
+    error.headers["Retry-After"] = str(limit.seconds_before_reset)
+
+    return error
 
 def _get_rate_limit_helper(
     limit_type: Literal["per_ip", "per_token"],
@@ -309,6 +314,7 @@ def ratelimit(scope=None):
             )
             key = f"{scope}:{data['key']}" if scope else data["key"]
             rlimit = RateLimit(key, data["limit"], data["window"])
+            rlimit.scope = scope or "global"
             g._view_rate_limit = rlimit
             if rlimit.over_limit:
                 return on_over_limit(rlimit)
